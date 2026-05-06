@@ -1,6 +1,12 @@
 # Video Loop Parts
 
+<img src="icons/icon-48.png" alt="Extension icon" />
+
 Create and replay named loops for any section of a supported video page — great for practicing music, revisiting a key moment, or studying a clip.
+
+
+![Screenshot](imgs/loopParts1.png)
+
 
 ## Features
 
