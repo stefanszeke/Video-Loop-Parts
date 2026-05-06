@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Video Loop Parts</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <main class="popup">
+    <header class="header">
+      <div>
+        <h1>Video Loop Parts</h1>
+        <p id="status">Checking current tab...</p>
+      </div>
+    </header>
+
+    <section class="card">
+      <label class="switch-row" for="panelToggle">
+        <span>
+          <strong>Show panel on video pages</strong>
+          <small>Hide or restore the loop editor panel.</small>
+        </span>
+        <input id="panelToggle" type="checkbox" checked />
+      </label>
+    </section>
+
+    <p class="hint">
+      This setting is remembered. If you hide the panel, open this popup again to show it.
+    </p>
+  </main>
+
+  <script src="popup.js"></script>
+</body>
+</html>

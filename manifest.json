@@ -1,0 +1,42 @@
+{
+  "manifest_version": 3,
+  "name": "Video Loop Parts",
+  "version": "0.7.2",
+  "description": "Create and replay saved loop sections on supported video pages. Loop data is stored locally in your browser.",
+  "permissions": ["storage", "activeTab"],
+  "host_permissions": ["*://*.youtube.com/*"],
+  "action": {
+    "default_title": "Video Loop Parts",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "96": "icons/icon-96.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": ["*://*.youtube.com/*"],
+      "js": ["content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle"
+    }
+  ],
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "96": "icons/icon-96.png",
+    "128": "icons/icon-128.png"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "{1f4c3f63-8c95-4d14-9b4c-6ec0f2f2a7d1}",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
+    }
+  }
+}
