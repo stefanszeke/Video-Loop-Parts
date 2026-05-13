@@ -37,6 +37,9 @@
   padding: 8px 10px 8px 12px;
   background: #1f1f1f;
   border-bottom: 1px solid #303030;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
 }
 
 .ytlp-brand {
@@ -78,6 +81,14 @@
   gap: 10px;
   padding: 10px;
   overflow: hidden;
+}
+
+#ytlp-panel.ytlp-dragging {
+  user-select: none;
+}
+
+#ytlp-panel.ytlp-dragging .ytlp-header {
+  cursor: grabbing;
 }
 
 #ytlp-panel.ytlp-collapsed {

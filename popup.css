@@ -3,7 +3,7 @@
 }
 
 body {
-  width: 300px;
+  width: 320px;
   margin: 0;
   font-family: Arial, sans-serif;
   background: #111;
@@ -22,7 +22,6 @@ body {
   padding-bottom: 10px;
   border-bottom: 1px solid #303030;
 }
-
 
 h1 {
   margin: 0;
@@ -71,6 +70,11 @@ input[type="checkbox"] {
   accent-color: #7c3aed;
   cursor: pointer;
   flex-shrink: 0;
+}
+
+input[type="checkbox"]:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
 }
 
 .hint {

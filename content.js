@@ -3,15 +3,18 @@
 
   const STORAGE_KEY = "ytLoopPartsLoopsV1";
   const SPEED_KEY = "ytLoopPartsGlobalSpeedV1";
-  const PANEL_VISIBILITY_KEY = "ytLoopPartsPanelVisibleV1";
+  const ENABLED_VIDEOS_KEY = "ytLoopPartsEnabledVideosV1";
+  const PANEL_POSITION_KEY = "ytLoopPartsPanelPositionV1";
   const PANEL_ID = "ytlp-panel";
   const MAX_LOOP_RESTART_LEAD_SECONDS = 0.06;
 
   let currentVideoId = null;
   let loops = [];
+  let enabledVideos = {};
   let activeLoopId = null;
   let editingLoopId = null;
   let currentVideo = null;
+  let dragState = null;
 
   let els = {};
   let lastUrl = location.href;
@@ -22,11 +25,14 @@
   function init() {
     ensurePanel();
     setupPopupMessages();
-    loadPanelVisibilitySetting();
-    startUrlWatcher();
-    startVideoWatcher();
-    startLoopWatcher();
-    refreshForCurrentPage();
+    loadPanelPosition();
+
+    loadEnabledVideoSettings().finally(() => {
+      startUrlWatcher();
+      startVideoWatcher();
+      startLoopWatcher();
+      refreshForCurrentPage();
+    });
   }
 
   function ensurePanel() {
@@ -34,6 +40,7 @@
 
     const panel = document.createElement("div");
     panel.id = PANEL_ID;
+    panel.classList.add("ytlp-hidden");
 
     panel.innerHTML = `
       <div class="ytlp-header">
@@ -121,6 +128,7 @@
 
     els = {
       panel,
+      header: panel.querySelector(".ytlp-header"),
       body: panel.querySelector("#ytlp-body"),
       toggle: panel.querySelector("#ytlp-toggle"),
       status: panel.querySelector("#ytlp-video-status"),
@@ -146,6 +154,9 @@
     els.save.addEventListener("click", saveLoopFromEditor);
     els.clear.addEventListener("click", clearEditor);
     els.stop.addEventListener("click", stopLoop);
+
+    setupPanelDragging();
+    window.addEventListener("resize", clampPanelToViewport);
 
     els.startSlider.addEventListener("input", () => {
       els.start.value = formatTime(Number(els.startSlider.value));
@@ -223,25 +234,34 @@
       if (!message || typeof message !== "object") return undefined;
 
       if (message.type === "YTLP_GET_STATE") {
-        return Promise.resolve({
-          ok: true,
-          panelVisible: isPanelVisible(),
-          videoId: currentVideoId,
-        });
+        return Promise.resolve(getPopupState());
       }
 
+      if (message.type === "YTLP_SET_VIDEO_ENABLED") {
+        const enabled = Boolean(message.enabled);
+        return setCurrentVideoEnabled(enabled).then(getPopupState);
+      }
+
+      // Backward compatibility for older popup builds.
       if (message.type === "YTLP_SET_PANEL_VISIBLE") {
-        const visible = Boolean(message.visible);
-        setPanelVisible(visible);
-        return savePanelVisibilitySetting(visible).then(() => ({
-          ok: true,
-          panelVisible: visible,
-          videoId: currentVideoId,
-        }));
+        const enabled = Boolean(message.visible);
+        return setCurrentVideoEnabled(enabled).then(getPopupState);
       }
 
       return undefined;
     });
+  }
+
+  function getPopupState() {
+    const videoEnabled = isVideoEnabled(currentVideoId);
+
+    return {
+      ok: true,
+      panelVisible: isPanelVisible(),
+      videoEnabled,
+      videoId: currentVideoId,
+      url: location.href,
+    };
   }
 
   function isPanelVisible() {
@@ -250,16 +270,144 @@
 
   function setPanelVisible(visible) {
     els.panel.classList.toggle("ytlp-hidden", !visible);
+
+    if (visible) {
+      requestAnimationFrame(clampPanelToViewport);
+    }
   }
 
-  async function loadPanelVisibilitySetting() {
-    const data = await api.storage.local.get(PANEL_VISIBILITY_KEY);
-    const savedVisible = data[PANEL_VISIBILITY_KEY];
-    setPanelVisible(savedVisible !== false);
+  async function loadEnabledVideoSettings() {
+    const data = await api.storage.local.get(ENABLED_VIDEOS_KEY);
+    enabledVideos = data[ENABLED_VIDEOS_KEY] || {};
   }
 
-  async function savePanelVisibilitySetting(visible) {
-    await api.storage.local.set({ [PANEL_VISIBILITY_KEY]: Boolean(visible) });
+  function isVideoEnabled(videoId) {
+    return Boolean(videoId && enabledVideos[videoId]);
+  }
+
+  async function setCurrentVideoEnabled(enabled) {
+    if (!currentVideoId) return;
+
+    if (enabled) {
+      enabledVideos[currentVideoId] = true;
+    } else {
+      delete enabledVideos[currentVideoId];
+      stopLoop();
+    }
+
+    await api.storage.local.set({ [ENABLED_VIDEOS_KEY]: enabledVideos });
+    applyCurrentVideoVisibility();
+  }
+
+  function applyCurrentVideoVisibility() {
+    setPanelVisible(isVideoEnabled(currentVideoId));
+  }
+
+  async function loadPanelPosition() {
+    const data = await api.storage.local.get(PANEL_POSITION_KEY);
+    const position = data[PANEL_POSITION_KEY];
+
+    if (!isValidPanelPosition(position)) return;
+
+    els.panel.style.left = `${position.left}px`;
+    els.panel.style.top = `${position.top}px`;
+    els.panel.style.right = "auto";
+    els.panel.style.bottom = "auto";
+  }
+
+  async function savePanelPosition(left, top) {
+    await api.storage.local.set({
+      [PANEL_POSITION_KEY]: {
+        left: Math.round(left),
+        top: Math.round(top),
+      },
+    });
+  }
+
+  function isValidPanelPosition(position) {
+    return (
+      position &&
+      Number.isFinite(position.left) &&
+      Number.isFinite(position.top)
+    );
+  }
+
+  function setupPanelDragging() {
+    els.header.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+
+      const interactiveElement = event.target.closest(
+        "button, input, select, textarea, a",
+      );
+
+      if (interactiveElement) return;
+
+      const rect = els.panel.getBoundingClientRect();
+
+      dragState = {
+        pointerId: event.pointerId,
+        offsetX: event.clientX - rect.left,
+        offsetY: event.clientY - rect.top,
+      };
+
+      els.panel.classList.add("ytlp-dragging");
+      els.panel.style.left = `${rect.left}px`;
+      els.panel.style.top = `${rect.top}px`;
+      els.panel.style.right = "auto";
+      els.panel.style.bottom = "auto";
+      els.header.setPointerCapture(event.pointerId);
+      event.preventDefault();
+    });
+
+    els.header.addEventListener("pointermove", (event) => {
+      if (!dragState || dragState.pointerId !== event.pointerId) return;
+
+      movePanelTo(
+        event.clientX - dragState.offsetX,
+        event.clientY - dragState.offsetY,
+      );
+    });
+
+    els.header.addEventListener("pointerup", finishPanelDrag);
+    els.header.addEventListener("pointercancel", finishPanelDrag);
+  }
+
+  function finishPanelDrag(event) {
+    if (!dragState || dragState.pointerId !== event.pointerId) return;
+
+    dragState = null;
+    els.panel.classList.remove("ytlp-dragging");
+
+    const rect = els.panel.getBoundingClientRect();
+    savePanelPosition(rect.left, rect.top);
+  }
+
+  function movePanelTo(left, top) {
+    const margin = 8;
+    const rect = els.panel.getBoundingClientRect();
+    const maxLeft = Math.max(margin, window.innerWidth - rect.width - margin);
+    const maxTop = Math.max(margin, window.innerHeight - rect.height - margin);
+    const nextLeft = clamp(left, margin, maxLeft);
+    const nextTop = clamp(top, margin, maxTop);
+
+    els.panel.style.left = `${nextLeft}px`;
+    els.panel.style.top = `${nextTop}px`;
+    els.panel.style.right = "auto";
+    els.panel.style.bottom = "auto";
+  }
+
+  function clampPanelToViewport() {
+    if (!isPanelVisible()) return;
+
+    const rect = els.panel.getBoundingClientRect();
+
+    if (!rect.width || !rect.height) return;
+
+    movePanelTo(rect.left, rect.top);
+  }
+
+  function clamp(value, min, max) {
+    return Math.min(Math.max(value, min), max);
   }
 
   function startUrlWatcher() {
@@ -324,6 +472,7 @@
     editingLoopId = null;
 
     currentVideo = getVideoElement();
+    applyCurrentVideoVisibility();
 
     if (!currentVideoId) {
       els.status.textContent = "Open a supported video";

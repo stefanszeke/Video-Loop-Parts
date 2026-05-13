@@ -14,8 +14,19 @@ Create and replay named loops for any section of a supported video page — grea
 - Fine-tune positions with sliders
 - Save multiple named loops per video
 - Global playback speed control (0.25x – 2x)
-- Collapsible panel overlay on video pages
-- Toggle panel visibility from the extension popup
+- Draggable panel overlay on video pages
+- Panel is off by default and can be enabled per video from the extension popup
+- The dragged panel position is remembered locally
+
+## How panel visibility works
+
+The panel does not automatically show on every YouTube video anymore.
+
+Open a YouTube video, click the extension icon, then enable **Enable panel for this video**.
+
+That video will remember the panel setting. Other videos stay clean unless you enable the panel for them too.
+
+To move the panel, drag its header. The collapse button still works as before.
 
 ## Keyboard Shortcuts
 
@@ -30,6 +41,6 @@ Keyboard shortcuts only run while the Video Loop Parts panel is visible and you 
 
 ## Privacy
 
-Video Loop Parts stores saved loop names, start and end timestamps, playback speed, and panel visibility locally in your browser using extension storage.
+Video Loop Parts stores saved loop names, start and end timestamps, playback speed, enabled video IDs, and panel position locally in your browser using extension storage.
 
 The extension does not send your video IDs, loop data, watch history, settings, or any other data to external servers.

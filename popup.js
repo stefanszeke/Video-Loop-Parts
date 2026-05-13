@@ -1,76 +1,153 @@
 (() => {
   const api = globalThis.browser ?? globalThis.chrome;
-  const PANEL_VISIBILITY_KEY = "ytLoopPartsPanelVisibleV1";
+  const ENABLED_VIDEOS_KEY = "ytLoopPartsEnabledVideosV1";
 
   const status = document.getElementById("status");
-  const panelToggle = document.getElementById("panelToggle");
+  const videoToggle = document.getElementById("videoToggle");
 
   init();
 
   async function init() {
-    const visible = await loadSavedVisibility();
-    panelToggle.checked = visible;
-
     await refreshStatus();
 
-    panelToggle.addEventListener("change", async () => {
-      const nextVisible = panelToggle.checked;
-      await api.storage.local.set({ [PANEL_VISIBILITY_KEY]: nextVisible });
-      await sendVisibilityToCurrentTab(nextVisible);
-      await refreshStatus(nextVisible ? "Panel shown" : "Panel hidden");
+    videoToggle.addEventListener("change", async () => {
+      const enabled = videoToggle.checked;
+      videoToggle.disabled = true;
+
+      const result = await setCurrentVideoEnabled(enabled);
+
+      videoToggle.disabled = !result.hasVideo;
+      videoToggle.checked = result.enabled;
+
+      if (!result.hasVideo) {
+        status.textContent = "Open a YouTube video page to enable the panel.";
+        return;
+      }
+
+      status.textContent = result.enabled
+        ? "Panel enabled for this video"
+        : "Panel disabled for this video";
     });
   }
 
-  async function loadSavedVisibility() {
-    const data = await api.storage.local.get(PANEL_VISIBILITY_KEY);
-    return data[PANEL_VISIBILITY_KEY] !== false;
-  }
-
-  async function refreshStatus(forcedMessage) {
-    if (forcedMessage) {
-      status.textContent = forcedMessage;
-      return;
-    }
-
+  async function refreshStatus() {
     const tab = await getActiveTab();
 
-    if (!tab?.url || !tab.url.includes("youtube.com")) {
-      status.textContent = "Open a supported video tab to use the panel.";
+    if (!isYouTubeTab(tab)) {
+      videoToggle.checked = false;
+      videoToggle.disabled = true;
+      status.textContent = "Open a YouTube video tab to use the panel.";
       return;
     }
 
     try {
-      const response = await api.tabs.sendMessage(tab.id, { type: "YTLP_GET_STATE" });
+      const response = await api.tabs.sendMessage(tab.id, {
+        type: "YTLP_GET_STATE",
+      });
+
       if (response?.videoId) {
+        videoToggle.checked = Boolean(response.videoEnabled);
+        videoToggle.disabled = false;
         status.textContent = `Current video: ${response.videoId}`;
-        panelToggle.checked = response.panelVisible !== false;
-      } else {
-        status.textContent = "Open a video page to use loops.";
+        return;
       }
     } catch {
-      status.textContent = "Refresh the video tab if the panel does not respond.";
+      // Fallback below handles the case where the content script is not ready yet.
     }
-  }
 
-  async function sendVisibilityToCurrentTab(visible) {
-    const tab = await getActiveTab();
+    const videoId = getVideoIdFromUrl(tab.url);
 
-    if (!tab?.id || !tab?.url?.includes("youtube.com")) {
+    if (!videoId) {
+      videoToggle.checked = false;
+      videoToggle.disabled = true;
+      status.textContent = "Open a YouTube video page to enable the panel.";
       return;
     }
 
-    try {
-      await api.tabs.sendMessage(tab.id, {
-        type: "YTLP_SET_PANEL_VISIBLE",
-        visible
-      });
-    } catch {
-      // The saved setting still applies when a supported video tab is opened/refreshed.
+    videoToggle.checked = await isVideoEnabled(videoId);
+    videoToggle.disabled = false;
+    status.textContent = `Current video: ${videoId}`;
+  }
+
+  async function setCurrentVideoEnabled(enabled) {
+    const tab = await getActiveTab();
+    const videoId = getVideoIdFromUrl(tab?.url);
+
+    if (!isYouTubeTab(tab) || !videoId) {
+      return { hasVideo: false, enabled: false };
     }
+
+    try {
+      const response = await api.tabs.sendMessage(tab.id, {
+        type: "YTLP_SET_VIDEO_ENABLED",
+        enabled,
+      });
+
+      if (response?.ok) {
+        return {
+          hasVideo: Boolean(response.videoId),
+          enabled: Boolean(response.videoEnabled),
+        };
+      }
+    } catch {
+      // Store the setting anyway. It will apply after the tab refreshes or the content script loads.
+    }
+
+    await saveVideoEnabled(videoId, enabled);
+    return { hasVideo: true, enabled };
+  }
+
+  async function isVideoEnabled(videoId) {
+    const data = await api.storage.local.get(ENABLED_VIDEOS_KEY);
+    const enabledVideos = data[ENABLED_VIDEOS_KEY] || {};
+    return Boolean(enabledVideos[videoId]);
+  }
+
+  async function saveVideoEnabled(videoId, enabled) {
+    const data = await api.storage.local.get(ENABLED_VIDEOS_KEY);
+    const enabledVideos = data[ENABLED_VIDEOS_KEY] || {};
+
+    if (enabled) {
+      enabledVideos[videoId] = true;
+    } else {
+      delete enabledVideos[videoId];
+    }
+
+    await api.storage.local.set({ [ENABLED_VIDEOS_KEY]: enabledVideos });
   }
 
   async function getActiveTab() {
     const tabs = await api.tabs.query({ active: true, currentWindow: true });
     return tabs[0];
+  }
+
+  function isYouTubeTab(tab) {
+    if (!tab?.url) return false;
+
+    try {
+      return new URL(tab.url).hostname.includes("youtube.com");
+    } catch {
+      return false;
+    }
+  }
+
+  function getVideoIdFromUrl(urlText) {
+    if (!urlText) return null;
+
+    try {
+      const url = new URL(urlText);
+
+      if (url.pathname === "/watch") {
+        return url.searchParams.get("v");
+      }
+
+      if (url.pathname.startsWith("/shorts/")) {
+        return url.pathname.split("/shorts/")[1]?.split("/")[0] || null;
+      }
+    } catch {
+      return null;
+    }
+
+    return null;
   }
 })();
