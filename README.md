@@ -60,3 +60,9 @@ Keyboard shortcuts only run while the Video Loop Parts panel is visible and you 
 Video Loop Parts stores saved loop names, start and end timestamps, playback speed, enabled video IDs, video titles for the enabled-video settings page, and panel position locally in your browser using extension storage.
 
 The extension does not send your video IDs, loop data, watch history, settings, or any other data to external servers.
+
+## popup
+![Screenshot](imgs/loopParts2.png)
+
+## settings
+![Screenshot](imgs/loopParts3.png)
