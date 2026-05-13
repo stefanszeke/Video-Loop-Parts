@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Video Loop Parts",
-  "version": "0.8.0",
-  "description": "Create and replay saved loop sections on supported video pages. Enable the draggable panel per video. Loop data is stored locally in your browser.",
+  "version": "1.0.0",
+  "description": "Create, duplicate, and replay saved loop sections on supported video pages. Enable the draggable panel per video. Loop data is stored locally in your browser.",
   "permissions": [
     "storage",
     "activeTab"
@@ -51,5 +51,9 @@
         ]
       }
     }
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
   }
 }

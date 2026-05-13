@@ -25,6 +25,7 @@
   function init() {
     ensurePanel();
     setupPopupMessages();
+    setupStorageChangeListener();
     loadPanelPosition();
 
     loadEnabledVideoSettings().finally(() => {
@@ -181,6 +182,8 @@
       const action = button.dataset.action;
 
       if (action === "play") playLoop(id);
+      if (action === "jump") jumpToLoopStart(id);
+      if (action === "copy") duplicateLoop(id);
       if (action === "edit") editLoop(id);
       if (action === "delete") deleteLoop(id);
     });
@@ -239,7 +242,11 @@
 
       if (message.type === "YTLP_SET_VIDEO_ENABLED") {
         const enabled = Boolean(message.enabled);
-        return setCurrentVideoEnabled(enabled).then(getPopupState);
+        return setCurrentVideoEnabled(enabled, message.videoMeta).then(getPopupState);
+      }
+
+      if (message.type === "YTLP_RESET_PANEL_POSITION") {
+        return resetPanelPosition().then(getPopupState);
       }
 
       // Backward compatibility for older popup builds.
@@ -252,6 +259,20 @@
     });
   }
 
+
+  function setupStorageChangeListener() {
+    if (!api.storage?.onChanged) return;
+
+    api.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName !== "local") return;
+
+      if (changes[ENABLED_VIDEOS_KEY]) {
+        enabledVideos = changes[ENABLED_VIDEOS_KEY].newValue || {};
+        applyCurrentVideoVisibility();
+      }
+    });
+  }
+
   function getPopupState() {
     const videoEnabled = isVideoEnabled(currentVideoId);
 
@@ -260,6 +281,7 @@
       panelVisible: isPanelVisible(),
       videoEnabled,
       videoId: currentVideoId,
+      title: getCurrentVideoTitle(),
       url: location.href,
     };
   }
@@ -285,11 +307,15 @@
     return Boolean(videoId && enabledVideos[videoId]);
   }
 
-  async function setCurrentVideoEnabled(enabled) {
+  async function setCurrentVideoEnabled(enabled, videoMeta = {}) {
     if (!currentVideoId) return;
 
     if (enabled) {
-      enabledVideos[currentVideoId] = true;
+      enabledVideos[currentVideoId] = {
+        enabledAt: getExistingEnabledAt(currentVideoId) || new Date().toISOString(),
+        title: videoMeta.title || getCurrentVideoTitle(),
+        url: videoMeta.url || getCanonicalVideoUrl(currentVideoId),
+      };
     } else {
       delete enabledVideos[currentVideoId];
       stopLoop();
@@ -299,8 +325,37 @@
     applyCurrentVideoVisibility();
   }
 
+  function getExistingEnabledAt(videoId) {
+    const value = enabledVideos[videoId];
+    return typeof value === "object" && value ? value.enabledAt : null;
+  }
+
+  function getCurrentVideoTitle() {
+    const rawTitle = document.querySelector("h1.ytd-watch-metadata")?.textContent ||
+      document.querySelector("h1.title")?.textContent ||
+      document.title ||
+      currentVideoId ||
+      "YouTube video";
+
+    return String(rawTitle).replace(/ - YouTube$/, "").trim();
+  }
+
+  function getCanonicalVideoUrl(videoId) {
+    if (!videoId) return location.href;
+    return `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
+  }
+
   function applyCurrentVideoVisibility() {
     setPanelVisible(isVideoEnabled(currentVideoId));
+  }
+
+  async function resetPanelPosition() {
+    await api.storage.local.remove(PANEL_POSITION_KEY);
+    els.panel.style.removeProperty("left");
+    els.panel.style.removeProperty("top");
+    els.panel.style.removeProperty("right");
+    els.panel.style.removeProperty("bottom");
+    showStatus("Panel position reset");
   }
 
   async function loadPanelPosition() {
@@ -602,6 +657,50 @@
     showStatus(`Playing: ${loop.name}`);
   }
 
+  function jumpToLoopStart(loopId) {
+    if (!currentVideo) return;
+
+    const loop = loops.find((item) => item.id === loopId);
+    if (!loop) return;
+
+    activeLoopId = null;
+    currentVideo.currentTime = loop.start;
+
+    renderLoops();
+    showStatus(`Jumped to: ${loop.name}`);
+  }
+
+  async function duplicateLoop(loopId) {
+    if (!currentVideoId) return;
+
+    const loop = loops.find((item) => item.id === loopId);
+    if (!loop) return;
+
+    const copy = {
+      ...loop,
+      id: crypto.randomUUID(),
+      name: getCopyName(loop.name),
+    };
+
+    loops = [...loops, copy];
+    await saveLoopsForVideo(currentVideoId, loops);
+    renderLoops();
+    showStatus(`Copied: ${loop.name}`);
+  }
+
+  function getCopyName(name) {
+    const baseName = String(name || "Untitled loop").trim() || "Untitled loop";
+    let candidate = `${baseName} copy`;
+    let counter = 2;
+
+    while (loops.some((loop) => loop.name === candidate)) {
+      candidate = `${baseName} copy ${counter}`;
+      counter += 1;
+    }
+
+    return candidate;
+  }
+
   function editLoop(loopId) {
     const loop = loops.find((item) => item.id === loopId);
     if (!loop) return;
@@ -700,9 +799,11 @@
       actions.className = "ytlp-loop-actions";
 
       actions.append(
-        createLoopButton("play", loop.id, "▶"),
-        createLoopButton("edit", loop.id, "Edit"),
-        createLoopButton("delete", loop.id, "×"),
+        createLoopButton("play", loop.id, "▶", "Play loop"),
+        createLoopButton("jump", loop.id, "Start", "Jump to start without activating loop"),
+        createLoopButton("copy", loop.id, "Copy", "Duplicate loop"),
+        createLoopButton("edit", loop.id, "Edit", "Edit loop"),
+        createLoopButton("delete", loop.id, "×", "Delete loop"),
       );
 
       item.append(main, actions);
@@ -719,12 +820,13 @@
     els.loops.replaceChildren(empty);
   }
 
-  function createLoopButton(action, id, label) {
+  function createLoopButton(action, id, label, title = "") {
     const button = document.createElement("button");
     button.type = "button";
     button.dataset.action = action;
     button.dataset.id = id;
     button.textContent = label;
+    if (title) button.title = title;
     return button;
   }
 

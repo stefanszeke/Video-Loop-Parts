@@ -1,9 +1,12 @@
 (() => {
   const api = globalThis.browser ?? globalThis.chrome;
   const ENABLED_VIDEOS_KEY = "ytLoopPartsEnabledVideosV1";
+  const PANEL_POSITION_KEY = "ytLoopPartsPanelPositionV1";
 
   const status = document.getElementById("status");
   const videoToggle = document.getElementById("videoToggle");
+  const resetPosition = document.getElementById("resetPosition");
+  const openSettings = document.getElementById("openSettings");
 
   init();
 
@@ -27,6 +30,22 @@
       status.textContent = result.enabled
         ? "Panel enabled for this video"
         : "Panel disabled for this video";
+    });
+
+    resetPosition.addEventListener("click", async () => {
+      resetPosition.disabled = true;
+      await resetPanelPosition();
+      resetPosition.disabled = false;
+      status.textContent = "Panel position reset";
+    });
+
+    openSettings.addEventListener("click", () => {
+      if (api.runtime?.openOptionsPage) {
+        api.runtime.openOptionsPage();
+        return;
+      }
+
+      window.open(api.runtime.getURL("options.html"));
     });
   }
 
@@ -77,10 +96,16 @@
       return { hasVideo: false, enabled: false };
     }
 
+    const videoMeta = {
+      title: cleanYouTubeTitle(tab.title) || videoId,
+      url: `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`,
+    };
+
     try {
       const response = await api.tabs.sendMessage(tab.id, {
         type: "YTLP_SET_VIDEO_ENABLED",
         enabled,
+        videoMeta,
       });
 
       if (response?.ok) {
@@ -93,8 +118,21 @@
       // Store the setting anyway. It will apply after the tab refreshes or the content script loads.
     }
 
-    await saveVideoEnabled(videoId, enabled);
+    await saveVideoEnabled(videoId, enabled, videoMeta);
     return { hasVideo: true, enabled };
+  }
+
+  async function resetPanelPosition() {
+    const tab = await getActiveTab();
+    await api.storage.local.remove(PANEL_POSITION_KEY);
+
+    if (!isYouTubeTab(tab)) return;
+
+    try {
+      await api.tabs.sendMessage(tab.id, { type: "YTLP_RESET_PANEL_POSITION" });
+    } catch {
+      // Removing the saved setting is enough. The default position applies on reload.
+    }
   }
 
   async function isVideoEnabled(videoId) {
@@ -103,17 +141,25 @@
     return Boolean(enabledVideos[videoId]);
   }
 
-  async function saveVideoEnabled(videoId, enabled) {
+  async function saveVideoEnabled(videoId, enabled, videoMeta = {}) {
     const data = await api.storage.local.get(ENABLED_VIDEOS_KEY);
     const enabledVideos = data[ENABLED_VIDEOS_KEY] || {};
 
     if (enabled) {
-      enabledVideos[videoId] = true;
+      enabledVideos[videoId] = {
+        enabledAt: getExistingEnabledAt(enabledVideos[videoId]) || new Date().toISOString(),
+        title: videoMeta.title || videoId,
+        url: videoMeta.url || `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`,
+      };
     } else {
       delete enabledVideos[videoId];
     }
 
     await api.storage.local.set({ [ENABLED_VIDEOS_KEY]: enabledVideos });
+  }
+
+  function getExistingEnabledAt(value) {
+    return typeof value === "object" && value ? value.enabledAt : null;
   }
 
   async function getActiveTab() {
@@ -149,5 +195,9 @@
     }
 
     return null;
+  }
+
+  function cleanYouTubeTitle(title) {
+    return String(title || "").replace(/ - YouTube$/, "").trim();
   }
 })();

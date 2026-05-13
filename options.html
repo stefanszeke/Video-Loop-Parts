@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Video Loop Parts Settings</title>
+  <link rel="stylesheet" href="options.css" />
+</head>
+<body>
+  <main class="settings">
+    <header class="settings-header">
+      <div>
+        <h1>Video Loop Parts Settings</h1>
+        <p id="summary">Loading enabled videos...</p>
+      </div>
+      <button id="deleteAll" type="button" class="danger">Delete all</button>
+    </header>
+
+    <section class="toolbar">
+      <label for="filterInput">Filter</label>
+      <input id="filterInput" type="search" placeholder="Search title, video ID, or URL..." />
+    </section>
+
+    <section class="table-card">
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Video</th>
+              <th>Enabled</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="videoRows">
+            <tr>
+              <td colspan="3" class="empty">Loading...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <p class="hint">
+      This only manages videos where the panel is enabled. Saved loops are not deleted here.
+    </p>
+  </main>
+
+  <script src="options.js"></script>
+</body>
+</html>
